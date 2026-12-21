@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Проверка RPC · AcadHttpServer</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #f3f6fa; color: #16273c; font: 16px/1.5 system-ui, sans-serif }
+  main { max-width: 980px; margin: auto; padding: 40px 24px }
+  header, .row, .status { display: flex; align-items: center; gap: 12px }
+  header { padding-bottom: 22px; border-bottom: 1px solid #d6dee9; font-size: 19px }
+  svg { flex: none }
+  code, pre, output { font: 14px/1.65 ui-monospace, Consolas, monospace }
+  header code, output { margin-left: auto }
+  header code, label { color: #526379 }
+  h1 { font-size: clamp(29px, 5vw, 40px); letter-spacing: -.04em; margin: 36px 0 24px }
+  h1 code { vertical-align: middle; background: #dfeaff; color: #174eae; padding: 5px 9px; border-radius: 6px; letter-spacing: normal }
+  article { display: grid; grid-template-columns: 1fr 1fr; background: white; border-radius: 16px;
+    box-shadow: 0 8px 32px #2239570d, 0 0 0 1px #dce3ed; overflow: hidden }
+  section, aside { padding: clamp(20px, 4vw, 36px); min-width: 0 }
+  h2 { font-size: 19px; margin: 0 0 2px }
+  section code { color: #526379; font-size: 13px }
+  .row { margin-top: 20px }
+  label { font-size: 14px; min-width: 0; flex: 1 }
+  input, button { font: inherit; width: 100%; padding: 12px; border-radius: 8px; border: 1px solid #bbc9dc }
+  input { margin-top: 6px; font-size: 18px; color: #16273c }
+  button { display: flex; gap: 8px; align-items: center; justify-content: center; background: #175ad3; color: white;
+    border-color: #175ad3; cursor: pointer; margin-top: 16px; font-weight: 600 }
+  button:hover { filter: brightness(.92) }
+  button:disabled { opacity: .65; cursor: progress }
+  #download { color: #164eb2; background: white; border-color: #93afe2 }
+  form { padding-bottom: 28px; border-bottom: 1px solid #e1e7ef; margin-bottom: 26px }
+  aside { background: #122239; color: #f1f6ff }
+  output { color: #b4c7e1 }
+  .status { flex-wrap: wrap; border-bottom: 1px solid #34465d; padding-bottom: 18px; font-size: 14px }
+  #status { color: #c2d2e8; overflow-wrap: anywhere }
+  #status::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: currentColor; margin-right: 8px }
+  #status.ok { color: #6ae6ba }
+  #status.error { color: #ffaba9 }
+  pre { margin: 22px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2 }
+  @media (max-width: 760px) {
+    main { padding: 20px 14px }
+    article { grid-template-columns: 1fr }
+    header { flex-wrap: wrap; gap: 8px }
+    header code { font-size: 12px }
+    h1 { margin: 20px 0 }
+  }
+</style>
+<main>
+  <header>
+    <svg width="32" height="36" viewBox="0 0 32 36" aria-hidden="true">
+      <path fill="#175ad3" d="M16 0 32 9v18l-16 9L0 27V9Z"/>
+      <path fill="none" stroke="white" stroke-width="2" d="M0 9l16 9L32 9M16 18v18M8 14l16-9M8 14v9l8 5"/>
+    </svg>
+    <strong>AcadHttpServer</strong><code id="host"></code>
+  </header>
+  <h1>Проверка RPC <code>POST /rpc</code></h1>
+  <article>
+    <section>
+      <form>
+        <h2>Сумма и произведение</h2>
+        <code>DEMO_ECHO_CALC</code>
+        <div class="row">
+          <label>Число a<input id="a" type="number" step="any" value="12" required></label>
+          <label>Число b<input id="b" type="number" step="any" value="7" required></label>
+        </div>
+        <button>Выполнить RPC-запрос</button>
+      </form>
+      <h2>Текстовый файл</h2>
+      <code>DEMO_CREATE_FILE</code>
+      <button id="download" type="button">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+          <path d="M10 2v11m-5-5 5 5 5-5M3 13v4h14v-4"/>
+        </svg>
+        Сгенерировать и скачать файл
+      </button>
+    </section>
+    <aside aria-label="Ответ сервера">
+      <div class="status" role="status"><strong id="status">Ожидание запроса</strong><output id="time"></output></div>
+      <pre id="result">Здесь появится ответ сервера в JSON.</pre>
+    </aside>
+  </article>
+</main>
+<script>
+  const byId = id => document.getElementById(id);
+  const statusLine = byId('status');
+  byId('host').textContent = location.host;
+
+  async function rpc(command, parameters) {
+    const buttons = document.querySelectorAll('button');
+    buttons.forEach(button => button.disabled = true);
+    statusLine.className = '';
+    statusLine.textContent = 'Запрос отправлен…';
+    byId('result').textContent = byId('time').textContent = '';
+    const start = performance.now();
+    try {
+      const response = await fetch('/rpc', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({id: crypto.randomUUID(), type: 'command', command, parameters})
+      });
+      const reply = await response.json();
+      byId('result').textContent = JSON.stringify(reply, null, 2);
+      if (!response.ok || reply.status !== 'ok') {
+        statusLine.className = 'error';
+        statusLine.textContent = reply.error?.code || 'HTTP ' + response.status;
+        return;
+      }
+      statusLine.className = 'ok';
+      statusLine.textContent = response.status + ' OK';
+      if (command === 'DEMO_CREATE_FILE') {
+        const link = document.createElement('a');
+        link.href = reply.result.downloadUrl;
+        link.download = 'demo_test.txt';
+        link.click();
+      }
+    } catch {
+      statusLine.className = 'error';
+      statusLine.textContent = 'Нет ответа от сервера. Проверьте HTTPSTART.';
+    } finally {
+      byId('time').textContent = (performance.now() - start).toFixed(1) + ' мс';
+      buttons.forEach(button => button.disabled = false);
+    }
+  }
+
+  document.querySelector('form').onsubmit = event => {
+    event.preventDefault();
+    rpc('DEMO_ECHO_CALC', {a: byId('a').valueAsNumber, b: byId('b').valueAsNumber});
+  };
+  byId('download').onclick = () => rpc('DEMO_CREATE_FILE', {});
+</script>
+</html>

@@ -24,6 +24,27 @@ namespace AutoCADHttp.Tests
         }
 
         [Fact]
+        public void DirectoryIndex_UsesNormalFileChecksAndFallsBackToListing()
+        {
+            var router = new ApiRouter("App", "1", null, _root, null, directoryIndex: true);
+            var request = new HttpRequestInfo("GET", "/widgets/demo/?q=1", "HTTP/1.1", new Dictionary<string, string>());
+            string demo = Directory.CreateDirectory(Path.Combine(_root, "demo")).FullName;
+            Assert.Contains("Index of /widgets/demo/", router.Handle(request).Body);
+            string index = Path.Combine(demo, "index.html");
+            File.WriteAllText(index, "demo", new UTF8Encoding(false));
+            var response = router.Handle(request);
+            Assert.Equal("demo", Encoding.UTF8.GetString(response.BodyBytes));
+            Assert.Equal("text/html; charset=utf-8", response.ContentType);
+            Assert.Equal("nosniff", response.Headers["X-Content-Type-Options"]);
+#if !NETFRAMEWORK
+            File.Delete(index);
+            File.WriteAllText(Path.Combine(_root, "other.html"), "other");
+            File.CreateSymbolicLink(index, Path.Combine(_root, "other.html"));
+            Assert.Equal(403, router.Handle(request).StatusCode);
+#endif
+        }
+
+        [Fact]
         public void BareWidgetRoot_RedirectsToSlash_SoRelativeAssetsResolveUnderWidgets()
         {
             File.WriteAllText(Path.Combine(_root, "index.html"), "<html>widget</html>");

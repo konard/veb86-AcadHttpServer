@@ -10,6 +10,8 @@
 
   <ItemGroup>
     <Compile Include="..\..\src\AutoCADHttp\Http\*.cs" Link="Http\%(Filename)%(Extension)" />
+    <Compile Include="../RpcWebDemo/DemoRpcModule.cs" Link="DemoRpcModule.cs" />
+    <None Include="../RpcWebDemo/index.html" Link="rpc-widgets/demo/index.html" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\src\AutoCADHttp\AutoCADHttp.settings.json" Link="AutoCADHttp.settings.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

@@ -186,7 +186,6 @@ namespace AutoCADHttp.Tests
         [InlineData("{\"port\":5000,\"port\":5050}", "Duplicate")]
         [InlineData("{\"port\":\"5050\"}", "port")]
         [InlineData("{\"port\":null}", "port")]
-        [InlineData("{\"port\":0}", "port")]
         [InlineData("{\"port\":-1}", "port")]
         [InlineData("{\"port\":65536}", "port")]
         [InlineData("{\"port\":5000.5}", "port")]
@@ -222,11 +221,47 @@ namespace AutoCADHttp.Tests
         }
 
         [Theory]
+        [InlineData(0)]
         [InlineData(1)]
         [InlineData(65535)]
         public void PortRange_IncludesEndpoints(int port)
         {
             Assert.Equal(port, Load("{\"port\":" + port + "}").Port);
+        }
+
+        [Fact]
+        public void DirectoryIndex_IsStrictlyBooleanAndOffByDefault()
+        {
+            Assert.False(Load("{}").DirectoryIndex);
+            Assert.False(Load("{\"directoryIndex\":false}").DirectoryIndex);
+            Assert.True(Load("{\"directoryIndex\":true}").DirectoryIndex);
+            Assert.Throws<FormatException>(() => Load("{\"directoryIndex\":1}"));
+            Assert.Throws<FormatException>(() => Load("{\"directoryIndex\":\"true\"}"));
+        }
+
+        [Fact]
+        public async Task DynamicPortAndNormalizedDirectory_AreAvailableToModulesUntilStop()
+        {
+            var settings = Load("{\"port\":0,\"widgetsDirectory\":\"temp/../widgets\"}");
+            using (var service = new IpcService())
+            {
+                IIpcService module = service;
+                var router = new ApiRouter("App", "1", service.Incoming, settings.WidgetsDirectory, service);
+                using (var server = new LocalHttpServer(settings.Address, settings.Port, router.HandleAsync, null))
+                {
+                    Assert.Null(module.ListeningPort);
+                    server.Start();
+                    service.SetListener(server.ActualPort, router.WidgetsDirectory);
+                    Assert.InRange(server.ActualPort, 1, 65535);
+                    Assert.Equal(new Uri(server.BaseUrl).Port, module.ListeningPort);
+                    Assert.Equal(Path.Combine(_directory, "widgets"), module.WidgetsDirectory);
+                    await service.StopTransport();
+                    server.Stop();
+                    Assert.Equal(0, server.ActualPort);
+                    Assert.Null(module.ListeningPort);
+                    Assert.Null(module.WidgetsDirectory);
+                }
+            }
         }
 
         [Fact]

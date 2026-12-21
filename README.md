@@ -181,8 +181,9 @@ curl: (7) Failed to connect to 127.0.0.1 port 5000 ... Could not connect to serv
 | `GET` / `HEAD /ping` | `200` + JSON выше |
 | `POST /ping` и др. методы | `405 Method Not Allowed` |
 | `POST /ipc` с JSON | `202 Accepted` + `id`, сообщение в очереди |
-| `GET` / `HEAD /widgets/...` | список содержимого каталога или явно указанный файл |
-| неправильный метод `/ipc` или `/widgets` | `405 Method Not Allowed` |
+| `POST /rpc` с командой | `200` + итоговый ответ или `504` через 5 секунд |
+| `GET` / `HEAD /widgets/...` | список каталога, его `index.html` при включённом `directoryIndex` или запрошенный файл |
+| неправильный метод `/ipc`, `/rpc` или `/widgets` | `405 Method Not Allowed` |
 | любой другой путь | `404 Not Found` |
 | заголовок `Host` не локальный / не настроенный адрес | `403 Forbidden` (защита от DNS rebinding) |
 | некорректный запрос | `400 Bad Request` |
@@ -193,6 +194,7 @@ curl: (7) Failed to connect to 127.0.0.1 port 5000 ... Could not connect to serv
 127.0.0.1:5000
 ├── GET /ping           проверка сервера
 ├── POST /ipc           JSON → Incoming Queue → Application.Idle → Dispatcher
+├── POST /rpc           команда → та же очередь → Application.Idle → ответ в этом HTTP-запросе
 └── GET /widgets/...    локальные статические файлы
 
 AutoCAD / Application → Outgoing Queue → HTTP Client → External /ipc
@@ -213,6 +215,7 @@ HTTP-поток только проверяет конверт и ставит �
   "address": "127.0.0.1",
   "port": 5000,
   "widgetsDirectory": "C:\\zcad\\GristWidgets\\widget",
+  "directoryIndex": false,
   "JSONView": 0,
   "externalIpc": ""
 }
@@ -220,7 +223,10 @@ HTTP-поток только проверяет конверт и ставит �
 
 * `address` — локальный IP-адрес: например `127.0.0.1`, `127.0.0.2` или `::1`. `localhost` означает
   `127.0.0.1`. Привязка к внешним интерфейсам и `0.0.0.0` по-прежнему запрещена.
-* `port` — целое число от `1` до `65535`, по умолчанию `5000`.
+* `port` — целое число от `0` до `65535`, по умолчанию `5000`. При `0` ОС выбирает свободный порт на
+  `127.0.0.1`. Используйте URL из `HTTPSTART` или `HTTPSTATUS`. После перезапуска порт может измениться.
+* `directoryIndex` — при `true` запрос каталога с завершающим `/` открывает его `index.html`, если файл есть.
+  По умолчанию (`false`) и при отсутствии файла сервер показывает список.
 * `widgetsDirectory` — абсолютный путь или путь относительно папки DLL, например `widgets`.
   В JSON обратные слеши Windows нужно удваивать; можно использовать `C:/zcad/GristWidgets/widget`.
   Пустая строка или `null` отключают статические ресурсы (`/widgets` возвращает `404`).
@@ -260,15 +266,14 @@ $env:ACADHTTP_VERBOSE = '1' # необязательно: журнал HTTP-за
   или поле `widgetsDirectory` отсутствует. Относительный путь этой переменной, как раньше, считается от рабочей папки.
 * `ACADHTTP_EXTERNAL_IPC` — URL внешнего HTTP(S)-сервера, путь строго `/ipc`; имеет приоритет над полем
   `externalIpc` файла настроек. Если URL не задан или неверен, входящий сервер продолжает работать,
-  исходящий транспорт отключён. Итоговые ответы команд требуют настроенного внешнего сервера.
+  исходящий транспорт отключён. Внешний сервер нужен для итоговых ответов на команды `/ipc`. Канал `/rpc` работает автономно.
 * По умолчанию подробный журнал выключен. Ошибки доставки и тайм-ауты выводятся всегда через
   очередь `CommandLineLog`, без вызова AutoCAD API из HTTP-потока.
 
 `HTTPSTART` читает настройки, запускает сервер и исходящий worker; `HTTPSTOP` закрывает входящие соединения
 и отменяет исходящий HTTP без ожидания сети в главном потоке. Ожидающие исходящие сообщения отбрасываются,
-а все команды, ожидающие ответа (`SendCommandAsync`), сразу завершаются `IpcTransportStoppedException`
-(в журнале: `IPC transport stopped by HTTPSTOP. N pending IPC command(s) failed.`). Регистрации команд и
-подписки модулей сохраняются. Уже принятые входящие сообщения сохраняются и будут обработаны после
+а все команды, ожидающие ответа (`SendCommandAsync`, `ExecuteCommandAsync`), завершаются `IpcTransportStoppedException`.
+Регистрации команд и подписки модулей сохраняются. Уже принятые сообщения `/ipc` будут обработаны после
 следующего `HTTPSTART`. Сервер не запускается при `NETLOAD`. При выгрузке плагина (выход из AutoCAD)
 сервис останавливает транспорт, завершает ожидающие команды и освобождает все регистрации.
 
@@ -369,8 +374,8 @@ HTTP Client не выполняет AutoCAD API.
 ### Общий IPC-сервис для модулей (`IIpcService`)
 
 В процессе AutoCAD один сервис — `HttpServerPlugin.Ipc` (`IIpcService`). Модули не создают свои HTTP-серверы,
-HTTP Client и очереди: входящие сообщения приходят через единственный `POST /ipc`, исходящие уходят через
-единственную ограниченную очередь `IpcOutbox`. Регистрация не зависит от `HTTPSTART`: модуль может
+HTTP Client и очереди. Входящие сообщения `/ipc` и `/rpc` проходят через общую очередь. Для исходящих сообщений
+внешнему приложению используется `IpcOutbox`. Регистрация не зависит от `HTTPSTART`: модуль может
 зарегистрироваться при своей загрузке, регистрации переживают `HTTPSTOP`/`HTTPSTART`.
 
 ```csharp
@@ -441,7 +446,7 @@ Idle само по себе не делает работу с чертежом �
 `/widgets/` показывает содержимое настроенного каталога, а вложенные пути с `/` — содержимое
 соответствующих папок. Файлы и папки представлены ссылками; папки отмечены завершающим `/`.
 Вложенный список содержит ссылку `../` для возврата, а корневой список не ведёт выше каталога виджетов.
-Сервер не подставляет `index.html`: для открытия HTML-виджета нужно явно указать имя файла.
+При стандартной настройке `directoryIndex: false` для открытия HTML-виджета укажите имя файла.
 Например, для дерева `widget/managerGRIST/{index.html, manager.js, style.css}`, `widget/catalog/`
 и `widget/common/`:
 
@@ -451,7 +456,8 @@ GET /widgets/managerGRIST/            → index.html, manager.js, style.css
 GET /widgets/managerGRIST/index.html  → файл index.html
 ```
 
-Наличие `index.html` не меняет список, а пустая папка возвращает пустой список (`200`). `/widgets`
+При `directoryIndex: true` тот же запрос `/widgets/managerGRIST/` вернёт файл `index.html`.
+Пустая папка возвращает пустой список (`200`). `/widgets`
 и вложенные каталоги без завершающего `/` перенаправляют (`308`) на путь с `/`, сохраняя query string,
 чтобы относительные ссылки работали. Несуществующая папка или файл возвращает `404`.
 
@@ -482,7 +488,7 @@ fetch('/ipc', {
 });
 ```
 
-`/widgets` обслуживает только ресурсы; прикладные команды проходят через `/ipc`. Grist API,
+`/widgets` обслуживает только ресурсы. Прикладные команды проходят через `/ipc` и `/rpc`. Grist API,
 WebSocket, подписки, авторизация и операции с DWG на этом этапе не добавлены.
 
 ### Сквозная проверка без AutoCAD
@@ -518,6 +524,63 @@ python3 experiments/verify-ipc-service.py
 [`examples/external-ipc-app.py`](examples/external-ipc-app.py): отказ дублирующей регистрации, `SendCommandAsync` с
 ответом по тому же `id`, событие двум подписчикам без ответа, `UNKNOWN_COMMAND`, тайм-аут и немедленное завершение
 ожидающей команды при остановке транспорта.
+
+## Синхронный канал для WebUI (этап 3)
+
+Отправьте `POST /rpc` с `Content-Type: application/json`. Действуют правила проверки `/ipc`, но допустим
+только конверт `command`. Проверить канал можно встроенной командой даже без демонстрационного модуля.
+
+```json
+{"id":"test","type":"command","command":"PING","parameters":{}}
+```
+
+Сервер вернёт HTTP `200` и результат обработчика с тем же `id` в этом же соединении.
+
+```json
+{"id":"test","type":"response","status":"ok","result":{}}
+```
+
+* Проверяйте и HTTP-код, и поле `status`. Неизвестная команда и ошибка обработчика дают HTTP `200`,
+  `status: "error"` и `error.code` со значением `UNKNOWN_COMMAND` или `COMMAND_FAILED`.
+* `IIpcService.ExecuteCommandAsync(command, timeout, cancellationToken)` ставит команду в общую очередь
+  `Drain`. Тот же обработчик `RegisterCommand` выполняется в `Application.Idle`. Ответ получает только
+  вызывающая сторона, без отправки в `externalIpc`. В главном потоке используйте `await`, избегайте `.Wait()` и `.Result`.
+* Через 5 секунд ожидания `/rpc` возвращает HTTP `504` (`RPC_TIMEOUT`). Отменённые и просроченные запросы
+  пропускаются в очереди. Уже запущенный обработчик может завершиться позже. Перед повтором команды,
+  изменяющей данные, проверьте результат первой попытки.
+* Модуль читает фактический порт из `HttpServerPlugin.Ipc.ListeningPort`, абсолютный путь к виджетам из
+  `HttpServerPlugin.Ipc.WidgetsDirectory`. После остановки оба значения равны `null`. При отключённых виджетах
+  путь также равен `null`. Для файла `_exports/report.xlsx` верните ссылку `/widgets/_exports/report.xlsx`.
+
+### Проверка в браузере
+
+Без AutoCAD запустите из корня репозитория
+
+```sh
+dotnet run --project examples/StandaloneHost -- --rpc-demo
+```
+
+Откройте URL из строки `RPC demo`. Хост использует свободный порт и каталог `rpc-widgets` рядом с
+`StandaloneHost.dll`. При запуске с обычными аргументами модуль также доступен, страницу нужно
+поместить в `demo/index.html` своего каталога виджетов. Enter останавливает хост.
+
+Для проверки в AutoCAD выполните следующие шаги.
+
+1. Соберите сервер и отдельный модуль командой `dotnet build examples/RpcWebDemo -c Release`.
+2. Скопируйте [index.html](examples/RpcWebDemo/index.html) в доступный для записи каталог, например
+   `C:/RpcWidgets/demo/index.html`. В файле `AutoCADHttp.settings.json` рядом с DLL сервера задайте
+   `{"port":0,"widgetsDirectory":"C:/RpcWidgets","directoryIndex":true}`.
+3. Через `NETLOAD` загрузите `src/AutoCADHttp/bin/Release/AutoCADHttp.dll`, затем
+   `examples/RpcWebDemo/bin/Release/net48/RpcWebDemo.dll`. Выполните `HTTPSTART` и откройте
+   `/widgets/demo/index.html` или `/widgets/demo/` на выведенном адресе.
+
+Нажмите **Выполнить RPC-запрос**. Для чисел 12 и 7 команда `DEMO_ECHO_CALC` вернёт
+`{"sum":19,"product":84}` в поле `result`. Страница покажет весь JSON и время ответа.
+Кнопка **Сгенерировать и скачать файл** вызывает `DEMO_CREATE_FILE` и скачивает
+`/widgets/_exports/demo_test.txt` по ссылке из `result.downloadUrl`. Если в папке уже есть другой
+файл с этим именем, модуль сохранит его и вернёт `EXPORT_EXISTS`.
+
+![Проверка расчёта в браузере](docs/screenshots/rpc-web-demo.png)
 
 ## Архитектура
 
@@ -578,7 +641,7 @@ src/AutoCADHttp/
   CommandLineLog.cs          потокобезопасный вывод в командную строку (через Application.Idle)
   Http/LocalHttpServer.cs    HTTP-сервер на настроенном loopback-адресе (не зависит от AutoCAD)
   Http/ServerSettings.cs     чтение и проверка JSON относительно папки DLL
-  Http/ApiRouter.cs          /ping, POST /ipc, GET /widgets
+  Http/ApiRouter.cs          /ping, POST /ipc, POST /rpc, GET /widgets
   Http/IpcMessage.cs         неизменяемые JSON-конверты
   Http/IpcJson.cs            ограниченный JSON parser без дополнительных DLL
   Http/IpcDispatcher.cs      команды модулей (уникальные имена) и подписки на события, вызывается в Drain
@@ -598,6 +661,7 @@ scripts/
   test-release-package.ps1   проверка состава архивов и PackageContents.xml
   test-manual-install.ps1    install.cmd / uninstall.cmd на временном %APPDATA% (Windows)
 examples/                    скрипты проверки /ping, консольный хост сервера без AutoCAD
+examples/RpcWebDemo/         модуль для AutoCAD и StandaloneHost, автономная страница проверки RPC
 ```
 
 HTTP-слой (`src/AutoCADHttp/Http`) не ссылается на AutoCAD API — его можно тестировать и запускать отдельно.
@@ -751,6 +815,8 @@ pwsh scripts/test-manual-install.ps1 -Version 0.0.0      # только Windows
 * 50 параллельных запросов; 404 / 405 / 400 / 403; ошибка обработчика → `500` + сообщение в журнал;
 * сквозная проверка на реальном порту `127.0.0.1:5000`;
 * IPC command/response/event, валидация JSON, UTF-8 и фрагментация тела, 50 параллельных команд;
+* `/rpc`, одинаковые идентификаторы, HTTP `504` по тайм-ауту, остановка, динамический порт, подстановка
+  `index.html`, запуск модуля и скачивание файла с имитацией `Application.Idle` и командной строки AutoCAD;
 * `JSONView`: вывод принятого и отклонённого JSON с причиной (поле, строка/столбец, неверный байт UTF-8),
   порядок вывода, одинаковые ответы при `0` и `1`;
 * выполнение диспетчера в потоке вызывающего приложения, корреляция и изоляция ошибок;
@@ -916,4 +982,5 @@ HTTP-сервер предназначен только для локально�
 
 > Проверить возможность надёжно встроить локальный HTTP-сервер в C# DLL, работающую внутри AutoCAD 2021.
 
-Этап 2 добавляет двунаправленный IPC-транспорт и обслуживание локальных Grist-виджетов. Прикладные операции с чертежом остаются следующим этапом.
+Этап 2 добавил двунаправленный IPC-транспорт и локальные Grist-виджеты. Этап 3 добавляет `/rpc`,
+динамический порт и пример обмена файлами. Прикладные операции с чертежом остаются следующим этапом.

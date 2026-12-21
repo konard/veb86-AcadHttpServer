@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 
 namespace AutoCADHttp.Http
 {
@@ -16,6 +17,17 @@ namespace AutoCADHttp.Http
         public string ResultJson { get; private set; }
         public string ErrorCode { get; private set; }
         public string Json { get; private set; }
+
+        // Local queue metadata only. Each enqueue gets a separate reply even if the caller reuses
+        // the very same envelope or another /ipc or /rpc request uses the same client-supplied id.
+        internal TaskCompletionSource<IpcMessage> Reply { get; private set; }
+
+        internal IpcMessage WithReply(TaskCompletionSource<IpcMessage> reply)
+        {
+            var queued = (IpcMessage)MemberwiseClone();
+            queued.Reply = reply;
+            return queued;
+        }
 
         public static IpcMessage Parse(string json)
         {

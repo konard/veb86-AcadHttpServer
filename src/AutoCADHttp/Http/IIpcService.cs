@@ -7,8 +7,8 @@ namespace AutoCADHttp.Http
     /// <summary>
     /// The public IPC service shared by all AutoCAD modules (one instance per process, see
     /// <c>HttpServerPlugin.Ipc</c>). Modules never create HTTP servers, HTTP clients or queues themselves:
-    /// incoming messages arrive through the single HTTP server's <c>POST /ipc</c>, outgoing messages leave
-    /// through the single <see cref="IpcOutbox"/>.
+    /// incoming messages arrive through <c>POST /ipc</c> or <c>POST /rpc</c>. Only asynchronous outbound
+    /// messages use the shared <see cref="IpcOutbox"/>.
     /// </summary>
     /// <remarks>
     /// Command handlers and event subscribers run only inside <c>Drain</c> (AutoCAD: <c>Application.Idle</c>,
@@ -19,6 +19,20 @@ namespace AutoCADHttp.Http
     /// </remarks>
     public interface IIpcService
     {
+        /// <summary>The bound HTTP port, or null while the server is stopped.</summary>
+        int? ListeningPort { get; }
+
+        /// <summary>Absolute widget root, or null when widgets are disabled or the server is stopped.</summary>
+        string WidgetsDirectory { get; }
+
+        /// <summary>
+        /// Queues a local command for Drain and returns its response directly, including command errors.
+        /// Throws TimeoutException on expiry or IpcTransportStoppedException on shutdown.
+        /// Never synchronously wait for this task on the application thread.
+        /// </summary>
+        Task<IpcMessage> ExecuteCommandAsync(IpcMessage command, TimeSpan timeout,
+                                             CancellationToken cancellationToken = default(CancellationToken));
+
         /// <summary>
         /// Registers an incoming command for <paramref name="module"/>. Names are compared case-insensitively and must be
         /// unique across all modules: a taken name throws <see cref="InvalidOperationException"/> naming its owner.

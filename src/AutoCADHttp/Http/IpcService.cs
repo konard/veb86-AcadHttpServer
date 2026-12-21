@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
@@ -7,7 +8,7 @@ using System.Threading.Tasks;
 namespace AutoCADHttp.Http
 {
     /// <summary>
-    /// The single process-wide IPC service: one incoming queue (filled by the HTTP server's <c>POST /ipc</c>),
+    /// The single process-wide IPC service: one incoming queue (shared by /ipc and /rpc),
     /// one <see cref="IpcDispatcher"/>, and one replaceable outgoing <see cref="IpcOutbox"/>.
     /// Registrations live as long as the service, independently of the HTTP server and the outgoing transport.
     /// No application (AutoCAD) API is used here.
@@ -17,6 +18,7 @@ namespace AutoCADHttp.Http
         public static readonly TimeSpan DefaultCommandTimeout = TimeSpan.FromSeconds(30);
 
         private readonly ConcurrentQueue<IpcMessage> _incoming = new ConcurrentQueue<IpcMessage>();
+        private readonly HashSet<TaskCompletionSource<IpcMessage>> _rpc = new HashSet<TaskCompletionSource<IpcMessage>>();
         private readonly ConcurrentDictionary<string, PendingCommand> _pending =
             new ConcurrentDictionary<string, PendingCommand>(StringComparer.Ordinal);
         private readonly IpcDispatcher _dispatcher;
@@ -83,12 +85,18 @@ namespace AutoCADHttp.Http
 
         /// <summary>
         /// Stops the outgoing transport without waiting for the network (queued messages are discarded) and fails
-        /// every pending <see cref="SendCommandAsync"/> with <see cref="IpcTransportStoppedException"/>.
+        /// every pending local and outgoing command with <see cref="IpcTransportStoppedException"/>.
         /// Registrations and subscriptions are kept. The returned task completes when the outbox worker has ended;
         /// never wait for it on the AutoCAD main thread.
         /// </summary>
         public Task StopTransport(string reason = "IPC transport stopped.")
         {
+            lock (_rpc)
+            {
+                foreach (var reply in _rpc)
+                    reply.TrySetException(new IpcTransportStoppedException(reason));
+                _rpc.Clear();
+            }
             return Stop(Interlocked.Exchange(ref _outbox, null), reason);
         }
 
@@ -127,6 +135,33 @@ namespace AutoCADHttp.Http
             if (string.IsNullOrWhiteSpace(eventName))
                 throw new ArgumentException("eventName must not be empty.", "eventName");
             return TrySend(IpcMessage.CreateEvent(NewId(), eventName, parametersJson ?? "{}"));
+        }
+
+        public async Task<IpcMessage> ExecuteCommandAsync(IpcMessage command, TimeSpan timeout,
+                                                          CancellationToken cancellationToken = default(CancellationToken))
+        {
+            if (command == null)
+                throw new ArgumentNullException("command");
+            if (command.Type != "command")
+                throw new ArgumentException("Expected a command envelope.", "command");
+            if (timeout <= TimeSpan.Zero || timeout.TotalMilliseconds > int.MaxValue)
+                throw new ArgumentOutOfRangeException("timeout", "timeout must be positive and finite.");
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var reply = new TaskCompletionSource<IpcMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using (var timer = new Timer(_ => reply.TrySetException(new TimeoutException(
+                "RPC command " + command.Command + " (" + command.Id + ") timed out.")), null, timeout, Timeout.InfiniteTimeSpan))
+            using (cancellationToken.Register(() => reply.TrySetCanceled(cancellationToken)))
+            {
+                lock (_rpc)
+                {
+                    ThrowIfDisposed();
+                    _rpc.Add(reply);
+                    _incoming.Enqueue(command.WithReply(reply));
+                }
+                try { return await reply.Task.ConfigureAwait(false); }
+                finally { lock (_rpc) _rpc.Remove(reply); }
+            }
         }
 
         public Task<IpcMessage> SendCommandAsync(string command, string parametersJson = "{}", TimeSpan? timeout = null,

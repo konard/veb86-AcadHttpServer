@@ -154,7 +154,10 @@ namespace AutoCADHttp.Http
                     switch (message.Type)
                     {
                         case "command":
-                            _send(Execute(message));
+                            if (message.Reply == null)
+                                _send(Execute(message));
+                            else if (!message.Reply.Task.IsCompleted)
+                                message.Reply.TrySetResult(Execute(message));
                             break;
                         case "event":
                             Publish(message);

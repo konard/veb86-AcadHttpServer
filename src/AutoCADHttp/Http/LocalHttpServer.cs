@@ -47,7 +47,7 @@ namespace AutoCADHttp.Http
         private readonly object _sync = new object();
         private readonly int _requestedPort;
         private readonly IPAddress _address;
-        private readonly Func<HttpRequestInfo, HttpResponseInfo> _handler;
+        private readonly Func<HttpRequestInfo, CancellationToken, Task<HttpResponseInfo>> _handler;
         private readonly Action<string> _log;
 
         private Session _session;
@@ -61,6 +61,14 @@ namespace AutoCADHttp.Http
         }
 
         public LocalHttpServer(IPAddress address, int port, Func<HttpRequestInfo, HttpResponseInfo> handler, Action<string> log)
+            : this(address, port, (request, stopping) => Task.FromResult(handler(request)), log)
+        {
+            if (handler == null)
+                throw new ArgumentNullException("handler");
+        }
+
+        public LocalHttpServer(IPAddress address, int port, Func<HttpRequestInfo, CancellationToken, Task<HttpResponseInfo>> handler,
+                               Action<string> log)
         {
             if (address == null)
                 throw new ArgumentNullException("address");
@@ -127,7 +135,8 @@ namespace AutoCADHttp.Http
         }
 
         /// <summary>
-        /// Time a client has to send the request and receive the response; then the connection is closed.
+        /// Time a client has to send the request and receive the response. A fully read /rpc request
+        /// gets a separate command execution budget before the connection is closed.
         /// </summary>
         public int RequestTimeoutMs
         {
@@ -213,6 +222,7 @@ namespace AutoCADHttp.Http
                 try { session.Listener.Stop(); } catch (Exception ex) { Trace("Listener stop: " + ex.Message); }
             }
 
+            session.Stop.Cancel();
             foreach (var client in session.Clients.Keys)
                 CloseQuietly(client);
 
@@ -315,7 +325,13 @@ namespace AutoCADHttp.Http
                         {
                             response = await ReadBodyAsync(stream, request, head.Remainder).ConfigureAwait(false);
                             if (response == null)
-                                response = InvokeHandler(request);
+                            {
+                                // The default socket deadline and RPC timeout are both five seconds.
+                                // Leave time to send the 504 even if reading the request took time.
+                                if (request.Path == "/rpc" && request.Method == "POST")
+                                    deadline.CancelAfter((int)Math.Min(int.MaxValue, timeoutMs + ApiRouter.RpcTimeout.TotalMilliseconds));
+                                response = await InvokeHandlerAsync(request, session.Stop.Token).ConfigureAwait(false);
+                            }
                             else
                                 NotifyRejected(request, response);
                         }
@@ -365,15 +381,16 @@ namespace AutoCADHttp.Http
             catch (Exception ex) { ReportError("RequestRejected observer failed: " + ex.GetType().Name + ": " + ex.Message); }
         }
 
-        private HttpResponseInfo InvokeHandler(HttpRequestInfo request)
+        private async Task<HttpResponseInfo> InvokeHandlerAsync(HttpRequestInfo request, CancellationToken stopping)
         {
             try
             {
-                var response = _handler(request);
+                var response = await _handler(request, stopping).ConfigureAwait(false);
                 if (response == null)
                     throw new InvalidOperationException("Handler returned null");
                 return response;
             }
+            catch (OperationCanceledException) when (stopping.IsCancellationRequested) { throw; }
             catch (Exception ex)
             {
                 ReportError("Handler error for " + request.Method + " " + request.Target + ": " +
@@ -621,6 +638,7 @@ namespace AutoCADHttp.Http
             }
 
             public readonly TcpListener Listener;
+            public readonly CancellationTokenSource Stop = new CancellationTokenSource();
             public readonly int Port;
             public readonly DateTime StartedAtUtc;
             public readonly ConcurrentDictionary<TcpClient, byte> Clients;

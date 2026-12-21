@@ -64,9 +64,9 @@ namespace AutoCADHttp
         {
             // AutoCAD is shutting down: release the port, do not touch the editor.
             try { Application.Idle -= OnIdle; } catch { }
-            try { Server.Stop(); } catch { }
-            // Stops the transport, fails pending SendCommandAsync calls and releases every registration.
+            // Fail pending RPC and outgoing commands before closing the HTTP connections.
             try { Service.Dispose(); } catch { }
+            try { Server.Stop(); } catch { }
             try { CommandLineLog.Detach(); } catch { }
         }
 
@@ -96,7 +96,7 @@ namespace AutoCADHttp
                 if (settings.JsonView)
                     router.JsonView = CommandLineLog.Post;
                 CommandLineLog.Write("JSONView: " + (settings.JsonView ? "1" : "0"));
-                var server = new LocalHttpServer(settings.Address, settings.Port, router.Handle, CommandLineLog.Post)
+                var server = new LocalHttpServer(settings.Address, settings.Port, router.HandleAsync, CommandLineLog.Post)
                 {
                     Verbose = Environment.GetEnvironmentVariable("ACADHTTP_VERBOSE") == "1",
                     // Requests the server rejects before routing (e.g. body not UTF-8) are shown by JSONView too.
@@ -107,7 +107,7 @@ namespace AutoCADHttp
                 Server = server;
                 Server.Start();
                 StartOutbox(settings);
-                CommandLineLog.Write("IPC: " + BaseUrl() + "ipc; widgets: " + BaseUrl() + "widgets/");
+                CommandLineLog.Write("IPC: " + BaseUrl() + "ipc; RPC: " + BaseUrl() + "rpc; widgets: " + BaseUrl() + "widgets/");
                 CommandLineLog.Write("Server started: " + BaseUrl() + " (test: " + BaseUrl() + "ping)");
             }
             catch (SocketException ex)
@@ -131,10 +131,10 @@ namespace AutoCADHttp
         {
             try
             {
-                // Order: stop accepting HTTP, then the outgoing transport (fails pending SendCommandAsync).
+                // Fail pending commands before the listener cancels its request handlers.
                 // Module registrations are kept for the next HTTPSTART.
-                bool stopped = Server.Stop();
                 Service.StopTransport("IPC transport stopped by HTTPSTOP.");
+                bool stopped = Server.Stop();
                 if (stopped)
                     CommandLineLog.Write("Server stopped. Port " + Server.Port + " released.");
                 else
@@ -186,12 +186,12 @@ namespace AutoCADHttp
         {
             try
             {
-                return new ApiRouter(AppName, ApplicationVersion, Service.Incoming, widgetsDirectory);
+                return new ApiRouter(AppName, ApplicationVersion, Service.Incoming, widgetsDirectory, Service);
             }
             catch (System.Exception ex)
             {
                 CommandLineLog.Post("ERROR: invalid widgets directory: " + ex.Message);
-                return new ApiRouter(AppName, ApplicationVersion, Service.Incoming);
+                return new ApiRouter(AppName, ApplicationVersion, Service.Incoming, ipc: Service);
             }
         }
 
@@ -231,7 +231,6 @@ namespace AutoCADHttp
 
         private static void StartOutbox(ServerSettings settings)
         {
-            Service.StopTransport("IPC transport restarted.");
             if (settings.ExternalIpc == null)
             {
                 CommandLineLog.Write("IPC outgoing disabled: set externalIpc in " + ServerSettings.FileName + " or " +

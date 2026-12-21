@@ -27,10 +27,10 @@ namespace StandaloneHost
                 using (var devices = DemoModules.CreateDevices(ipc, log))
                 using (var reports = DemoModules.CreateReports(ipc, log))
                 {
-                    var router = new ApiRouter("AutoCAD", "2021", ipc.Incoming, widgets);
+                    var router = new ApiRouter("AutoCAD", "2021", ipc.Incoming, widgets, ipc);
                     if (settings.JsonView)
                         router.JsonView = log;
-                    using (var server = new LocalHttpServer(settings.Address, port, router.Handle, log)
+                    using (var server = new LocalHttpServer(settings.Address, port, router.HandleAsync, log)
                            { Verbose = true, RequestRejected = router.ReportRejected })
                     {
                         log("Start(): " + server.Start() + " " + server.BaseUrl + "ping");
@@ -57,9 +57,10 @@ namespace StandaloneHost
                         });
                         Console.WriteLine("Press Enter to stop...");
                         Console.ReadLine();
-                        log("Stop(): " + server.Stop());
-                        await ipc.StopTransport("IPC transport stopped by host shutdown.");
                         stop.Cancel();
+                        Task stopped = ipc.StopTransport("IPC transport stopped by host shutdown.");
+                        log("Stop(): " + server.Stop());
+                        await stopped;
                         await application;
                     }
                 }

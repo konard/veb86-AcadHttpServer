@@ -62,11 +62,21 @@ namespace RpcWebDemo
                 return IpcMessage.CreateError(message.Id, "INVALID_EXPORT_PATH");
 
             string path = Path.Combine(exports, "demo_test.txt");
-            // Replace the directory entry instead of writing through a possible file link.
-            File.Delete(path);
-            using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
-            using (var writer = new StreamWriter(file, new UTF8Encoding(false)))
-                writer.WriteLine("RpcWebDemo: DEMO_CREATE_FILE");
+            // Repeat clicks may reuse the sample. Never overwrite an unrelated file in a real widget tree.
+            const string sample = "RpcWebDemo: DEMO_CREATE_FILE\n";
+            if (File.Exists(path))
+            {
+                var existing = new FileInfo(path);
+                if ((existing.Attributes & FileAttributes.ReparsePoint) != 0 ||
+                    existing.Length != sample.Length || File.ReadAllText(path) != sample)
+                    return IpcMessage.CreateError(message.Id, "EXPORT_EXISTS");
+            }
+            else
+            {
+                using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
+                using (var writer = new StreamWriter(file, new UTF8Encoding(false)))
+                    writer.Write(sample);
+            }
             return IpcMessage.CreateResponse(message.Id, "{\"downloadUrl\":\"/widgets/_exports/demo_test.txt\"}");
         }
     }

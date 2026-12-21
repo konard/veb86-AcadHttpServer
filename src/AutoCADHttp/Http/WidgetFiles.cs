@@ -11,6 +11,8 @@ namespace AutoCADHttp.Http
     {
         public const int MaxFileBytes = 8 * 1024 * 1024;
         private readonly string _root;
+        private readonly bool _directoryIndex;
+        internal string DirectoryPath { get; private set; }
         private readonly StringComparison _pathComparison = Path.DirectorySeparatorChar == '\\'
             ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         private static readonly IDictionary<string, string> ContentTypes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -24,10 +26,16 @@ namespace AutoCADHttp.Http
             { ".wasm", "application/wasm" }
         };
 
-        public WidgetFiles(string root)
+        public WidgetFiles(string root) : this(root, false) { }
+
+        public WidgetFiles(string root, bool directoryIndex)
         {
+            _directoryIndex = directoryIndex;
             if (!string.IsNullOrWhiteSpace(root))
-                _root = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            {
+                DirectoryPath = Path.GetFullPath(root);
+                _root = DirectoryPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            }
         }
 
         public HttpResponseInfo Handle(HttpRequestInfo request)
@@ -77,7 +85,12 @@ namespace AutoCADHttp.Http
                         redirect.Headers["Location"] = request.Path + "/" + request.Target.Substring(request.Path.Length);
                         return redirect;
                     }
-                    return ListDirectory(path, request.Path, segments.Length > 0);
+                    string index = Path.Combine(path, "index.html");
+                    if (!_directoryIndex || !File.Exists(index))
+                        return ListDirectory(path, request.Path, segments.Length > 0);
+                    if ((File.GetAttributes(index) & FileAttributes.ReparsePoint) != 0)
+                        return Forbidden();
+                    path = index;
                 }
                 if (!File.Exists(path))
                     return HttpResponseInfo.JsonError(404, "Not Found", "Widget file not found");

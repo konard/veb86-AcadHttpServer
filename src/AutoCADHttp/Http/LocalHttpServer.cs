@@ -107,6 +107,12 @@ namespace AutoCADHttp.Http
             }
         }
 
+        /// <summary>The OS-assigned port of this listener, or zero when stopped.</summary>
+        public int ActualPort
+        {
+            get { var session = _session; return session == null ? 0 : session.Port; }
+        }
+
         public bool IsRunning
         {
             get { return _session != null; }

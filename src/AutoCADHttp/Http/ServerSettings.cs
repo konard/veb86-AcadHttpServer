@@ -17,6 +17,7 @@ namespace AutoCADHttp.Http
         public IPAddress Address { get; private set; }
         public int Port { get; private set; }
         public string WidgetsDirectory { get; private set; }
+        public bool DirectoryIndex { get; private set; }
 
         /// <summary>
         /// <c>JSONView</c>: when true every accepted <c>/ipc</c> JSON is also printed to the AutoCAD command line.
@@ -111,9 +112,15 @@ namespace AutoCADHttp.Http
                 {
                     int port;
                     if (field.Kind != "number" || !int.TryParse(field.Raw, NumberStyles.None, CultureInfo.InvariantCulture, out port) ||
-                        port < 1 || port > 65535)
-                        throw new FormatException("port must be an integer from 1 to 65535.");
+                        port < 0 || port > 65535)
+                        throw new FormatException("port must be an integer from 0 to 65535.");
                     settings.Port = port;
+                }
+                if (root.Members.TryGetValue("directoryIndex", out field))
+                {
+                    if (field.Kind != "boolean")
+                        throw new FormatException("directoryIndex must be a boolean.");
+                    settings.DirectoryIndex = field.Raw == "true";
                 }
                 if (root.Members.TryGetValue("JSONView", out field))
                 {

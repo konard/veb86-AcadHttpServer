@@ -19,6 +19,8 @@ namespace AutoCADHttp.Http
 
         private readonly ConcurrentQueue<IpcMessage> _incoming = new ConcurrentQueue<IpcMessage>();
         private readonly HashSet<TaskCompletionSource<IpcMessage>> _rpc = new HashSet<TaskCompletionSource<IpcMessage>>();
+        private int? _listeningPort;
+        private string _widgetsDirectory;
         private readonly ConcurrentDictionary<string, PendingCommand> _pending =
             new ConcurrentDictionary<string, PendingCommand>(StringComparer.Ordinal);
         private readonly IpcDispatcher _dispatcher;
@@ -40,6 +42,18 @@ namespace AutoCADHttp.Http
 
         /// <summary>The single dispatcher (compatibility: <c>Register</c>, <c>MessageReceived</c>).</summary>
         public IpcDispatcher Dispatcher { get { return _dispatcher; } }
+
+        public int? ListeningPort { get { lock (_rpc) return _listeningPort; } }
+        public string WidgetsDirectory { get { lock (_rpc) return _widgetsDirectory; } }
+
+        internal void SetListener(int actualPort, string widgetsDirectory)
+        {
+            lock (_rpc)
+            {
+                _listeningPort = actualPort;
+                _widgetsDirectory = widgetsDirectory;
+            }
+        }
 
         public bool IsTransportRunning { get { return Volatile.Read(ref _outbox) != null; } }
 
@@ -93,6 +107,8 @@ namespace AutoCADHttp.Http
         {
             lock (_rpc)
             {
+                _listeningPort = null;
+                _widgetsDirectory = null;
                 foreach (var reply in _rpc)
                     reply.TrySetException(new IpcTransportStoppedException(reason));
                 _rpc.Clear();

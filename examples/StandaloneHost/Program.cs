@@ -1,4 +1,5 @@
 using System;
+using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
 using AutoCADHttp.Http;
@@ -27,13 +28,15 @@ namespace StandaloneHost
                 using (var devices = DemoModules.CreateDevices(ipc, log))
                 using (var reports = DemoModules.CreateReports(ipc, log))
                 {
-                    var router = new ApiRouter("AutoCAD", "2021", ipc.Incoming, widgets, ipc);
+                    var router = new ApiRouter("AutoCAD", "2021", ipc.Incoming, widgets, ipc, settings.DirectoryIndex);
                     if (settings.JsonView)
                         router.JsonView = log;
-                    using (var server = new LocalHttpServer(settings.Address, port, router.HandleAsync, log)
+                    var address = port == 0 ? IPAddress.Loopback : settings.Address;
+                    using (var server = new LocalHttpServer(address, port, router.HandleAsync, log)
                            { Verbose = true, RequestRejected = router.ReportRejected })
                     {
                         log("Start(): " + server.Start() + " " + server.BaseUrl + "ping");
+                        ipc.SetListener(server.ActualPort, router.WidgetsDirectory);
                         log("second Start(): " + server.Start());
                         if (string.IsNullOrWhiteSpace(external))
                             log("IPC outgoing disabled: external /ipc is not configured.");

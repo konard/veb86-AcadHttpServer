@@ -21,6 +21,7 @@ namespace AutoCADHttp.Http
         private readonly object _jsonViewSync = new object();
 
         public ConcurrentQueue<IpcMessage> Incoming { get; private set; }
+        internal string WidgetsDirectory { get { return _widgets.DirectoryPath; } }
 
         /// <summary>
         /// Setting <c>JSONView = 1</c>: receives one ready-to-print line for every request to <c>/ipc</c>, on the
@@ -41,12 +42,15 @@ namespace AutoCADHttp.Http
         /// <summary>Prefix of a <see cref="JsonView"/> line for a rejected message.</summary>
         public const string JsonViewInvalidPrefix = "IPC JSON INVALID";
 
-        public ApiRouter(string application, string version, ConcurrentQueue<IpcMessage> incoming = null,
-                         string widgetsDirectory = null, IIpcService ipc = null)
+        public ApiRouter(string application, string version, ConcurrentQueue<IpcMessage> incoming = null, string widgetsDirectory = null)
+            : this(application, version, incoming, widgetsDirectory, null, false) { }
+
+        public ApiRouter(string application, string version, ConcurrentQueue<IpcMessage> incoming, string widgetsDirectory,
+                         IIpcService ipc, bool directoryIndex = false)
         {
             _ipc = ipc;
             Incoming = incoming ?? new ConcurrentQueue<IpcMessage>();
-            _widgets = new WidgetFiles(widgetsDirectory);
+            _widgets = new WidgetFiles(widgetsDirectory, directoryIndex);
             _pingJson = "{\"status\":\"ok\",\"application\":\"" + HttpResponseInfo.JsonEscape(application) +
                         "\",\"version\":\"" + HttpResponseInfo.JsonEscape(version) + "\"}";
         }

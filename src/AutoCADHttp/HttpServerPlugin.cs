@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Net;
 using System.Net.Sockets;
 using Autodesk.AutoCAD.Runtime;
 using AutoCADHttp.Http;
@@ -89,14 +90,15 @@ namespace AutoCADHttp
 				CommandLineLog.Write("Widgets directory exists: " +
 					(settings.WidgetsDirectory != null &&
 					 System.IO.Directory.Exists(settings.WidgetsDirectory)));
-                var router = CreateRouter(settings.WidgetsDirectory);
+                var router = CreateRouter(settings);
                 // JSONView = 1: print every /ipc JSON, accepted ("IPC JSON: ...") and rejected with the reason
                 // ("IPC JSON INVALID (...): ..."). Post only queues the text for Application.Idle,
                 // so the HTTP thread neither touches the AutoCAD API nor waits for the output.
                 if (settings.JsonView)
                     router.JsonView = CommandLineLog.Post;
                 CommandLineLog.Write("JSONView: " + (settings.JsonView ? "1" : "0"));
-                var server = new LocalHttpServer(settings.Address, settings.Port, router.HandleAsync, CommandLineLog.Post)
+                var address = settings.Port == 0 ? IPAddress.Loopback : settings.Address;
+                var server = new LocalHttpServer(address, settings.Port, router.HandleAsync, CommandLineLog.Post)
                 {
                     Verbose = Environment.GetEnvironmentVariable("ACADHTTP_VERBOSE") == "1",
                     // Requests the server rejects before routing (e.g. body not UTF-8) are shown by JSONView too.
@@ -106,6 +108,7 @@ namespace AutoCADHttp
                 Router = router;
                 Server = server;
                 Server.Start();
+                Service.SetListener(Server.ActualPort, router.WidgetsDirectory);
                 StartOutbox(settings);
                 CommandLineLog.Write("IPC: " + BaseUrl() + "ipc; RPC: " + BaseUrl() + "rpc; widgets: " + BaseUrl() + "widgets/");
                 CommandLineLog.Write("Server started: " + BaseUrl() + " (test: " + BaseUrl() + "ping)");
@@ -133,10 +136,11 @@ namespace AutoCADHttp
             {
                 // Fail pending commands before the listener cancels its request handlers.
                 // Module registrations are kept for the next HTTPSTART.
+                int port = Server.ActualPort;
                 Service.StopTransport("IPC transport stopped by HTTPSTOP.");
                 bool stopped = Server.Stop();
                 if (stopped)
-                    CommandLineLog.Write("Server stopped. Port " + Server.Port + " released.");
+                    CommandLineLog.Write("Server stopped. Port " + port + " released.");
                 else
                     CommandLineLog.Write("Server is not running.");
             }
@@ -153,7 +157,7 @@ namespace AutoCADHttp
             {
                 CommandLineLog.Write("HTTP Server: " + (Server.IsRunning ? "RUNNING" : "STOPPED"));
                 CommandLineLog.Write("Address: " + Server.Address);
-                CommandLineLog.Write("Port: " + Server.Port);
+                CommandLineLog.Write("Port: " + (Server.IsRunning ? Server.ActualPort : Server.Port));
                 CommandLineLog.Write("Settings: " + ServerSettings.FilePath);
 
                 DateTime? startedAt = Server.StartedAtUtc;
@@ -182,16 +186,17 @@ namespace AutoCADHttp
             }
         }
 
-        private static ApiRouter CreateRouter(string widgetsDirectory)
+        private static ApiRouter CreateRouter(ServerSettings settings)
         {
             try
             {
-                return new ApiRouter(AppName, ApplicationVersion, Service.Incoming, widgetsDirectory, Service);
+                return new ApiRouter(AppName, ApplicationVersion, Service.Incoming, settings.WidgetsDirectory,
+                                     Service, settings.DirectoryIndex);
             }
             catch (System.Exception ex)
             {
                 CommandLineLog.Post("ERROR: invalid widgets directory: " + ex.Message);
-                return new ApiRouter(AppName, ApplicationVersion, Service.Incoming, ipc: Service);
+                return new ApiRouter(AppName, ApplicationVersion, Service.Incoming, null, Service);
             }
         }
 

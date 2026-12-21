@@ -96,7 +96,7 @@ namespace AutoCADHttp.Tests
         {
             using (var service = new IpcService())
             {
-                var router = new ApiRouter("App", "1", service.Incoming, ipc: service);
+                var router = new ApiRouter("App", "1", service.Incoming, null, service);
                 var headers = new Dictionary<string, string> { { "Content-Type", contentType } };
                 var response = await router.HandleAsync(new HttpRequestInfo(method, "/rpc", "HTTP/1.1", headers, body));
                 Assert.Equal(expected, response.StatusCode);
@@ -113,7 +113,7 @@ namespace AutoCADHttp.Tests
             {
                 if (code == "COMMAND_FAILED")
                     service.RegisterCommand("Demo", "TEST", m => { throw new Exception(); });
-                var router = new ApiRouter("App", "1", service.Incoming, ipc: service);
+                var router = new ApiRouter("App", "1", service.Incoming, null, service);
                 var headers = new Dictionary<string, string> { { "Content-Type", "application/json; charset=utf-8" } };
                 var task = router.HandleAsync(new HttpRequestInfo("POST", "/rpc", "HTTP/1.1", headers, Command.Json));
                 service.Drain();
@@ -129,7 +129,7 @@ namespace AutoCADHttp.Tests
             using (var service = new IpcService())
             using (var client = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(12) })
             {
-                var router = new ApiRouter("App", "1", service.Incoming, ipc: service);
+                var router = new ApiRouter("App", "1", service.Incoming, null, service);
                 using (var server = new LocalHttpServer(IPAddress.Loopback, 0, router.HandleAsync, null))
                 {
                     server.Start();

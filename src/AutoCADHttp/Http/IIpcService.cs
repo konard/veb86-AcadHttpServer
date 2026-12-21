@@ -19,6 +19,12 @@ namespace AutoCADHttp.Http
     /// </remarks>
     public interface IIpcService
     {
+        /// <summary>The bound HTTP port, or null while the server is stopped.</summary>
+        int? ListeningPort { get; }
+
+        /// <summary>Absolute widget root, or null when widgets are disabled or the server is stopped.</summary>
+        string WidgetsDirectory { get; }
+
         /// <summary>
         /// Queues a local command for Drain and returns its response directly, including command errors.
         /// Throws TimeoutException on expiry or IpcTransportStoppedException on shutdown.

@@ -1,9 +1,15 @@
-# AutoCAD HTTP Server
+# HTTP Server для AutoCAD и nanoCAD
 
-C#-плагин для **AutoCAD 2020–2024** (собирается с AutoCAD 2021 API), реализующий локальный HTTP-сервер
-непосредственно внутри процесса AutoCAD.
+Локальный HTTP-сервер работает внутри процесса **AutoCAD 2020–2024** или **nanoCAD 24–26** (Windows x64).
+В [Releases](../../releases/latest) выберите сборку для своего приложения.
 
-**Установка без инсталлятора и без прав администратора:** скачайте `AcadHttpServer-manual-install-v<версия>.zip`
+**nanoCAD** — распакуйте `NanoCADHttp24.zip`, `NanoCADHttp25.zip` или `NanoCADHttp26.zip` в отдельную папку
+профиля пользователя и загрузите одноимённую DLL через `NETLOAD`. [Инструкция по установке](installer_nano/INSTALL.md)
+описывает также подключение панели HTTP Server. Команды `HTTPSTART`, `HTTPSTATUS`, `HTTPSTOP`, имя файла настроек
+и HTTP API общие. В ответе `/ping` для nanoCAD 25 поля `application` и `version` равны `"nanoCAD"` и `"25"`.
+Для модулей IPC используйте ссылку на DLL своей версии хоста.
+
+**AutoCAD 2020–2024. Установка без инсталлятора и без прав администратора:** скачайте `AcadHttpServer-manual-install-v<версия>.zip`
 из последнего [Release](../../releases/latest), распакуйте и запустите `install.cmd` — пакет
 `AcadHttpServer.bundle` копируется в `%APPDATA%\Autodesk\ApplicationPlugins` и загружается AutoCAD автоматически
 (см. [«Ручная установка (AutoCAD 2020–2024)»](#ручная-установка-autocad-20202024)).
@@ -657,7 +663,7 @@ installer_acad/
   PackageContents.xml        описание AcadHttpServer.bundle для автозагрузчика AutoCAD 2020–2024
 installer_manual/            install.cmd, uninstall.cmd, INSTALL.md — корень архива ручной установки
 scripts/
-  package-release.ps1        AutoCADHttp.zip, AcadHttpServer-manual-install-v<версия>.zip, release-manifest.txt
+  package-release.ps1        NanoCADHttp<24–26>.zip, AutoCADHttp.zip, AcadHttpServer-manual-install-v<версия>.zip, release-manifest.txt
   test-release-package.ps1   проверка состава архивов и PackageContents.xml
   test-manual-install.ps1    install.cmd / uninstall.cmd на временном %APPDATA% (Windows)
 examples/                    скрипты проверки /ping, консольный хост сервера без AutoCAD
@@ -748,13 +754,19 @@ dotnet test  AutoCADHttp.sln -c Release
 
 Результат: `src\AutoCADHttp\bin\Release\AutoCADHttp.dll` и `AutoCADHttp.settings.json` в той же папке.
 
+Для nanoCAD решение собирает три проекта .NET 6 x64 с общими исходниками и отдельными ссылками
+на `ModPlus.nanoCAD.API.24`, `.25` и `.26` версии 2.0.0. Пример пути к результату —
+`src/NanoCADHttp/26/bin/Release/NanoCADHttp26.dll`. Сборки хоста `hostmgd.dll` и `hostdbmgd.dll` не распространяются.
+В отличие от пакета AutoCAD, панель nanoCAD подключается через дополнительный CFG, который регистрирует
+команды, описывает классическую панель и ссылается на CUIX с разметкой ленты. Загрузка DLL не меняет профиль.
+
 ### Готовая DLL (GitHub Releases)
 
 После каждого `push` в основную ветку GitHub Actions
 ([`.github/workflows/build-release.yml`](.github/workflows/build-release.yml)) автоматически:
 
 ```text
-Checkout → Restore NuGet (AutoCAD.NET 24.0.0) → Build Release / x64 → тесты → AutoCADHttp.dll
+Checkout → Restore NuGet → Build Release / x64 → тесты → DLL для AutoCAD и nanoCAD
          → scripts/package-release.ps1 → проверка архивов и install.cmd / uninstall.cmd
          → GitHub Release vX.Y.N (Assets ниже)
 ```
@@ -763,6 +775,7 @@ Checkout → Restore NuGet (AutoCAD.NET 24.0.0) → Build Release / x64 → те
 | --- | --- |
 | `AcadHttpServer-manual-install-vX.Y.N.zip` | **ручная установка в профиль пользователя** для AutoCAD 2020–2024, без инсталлятора и прав администратора; инструкция `INSTALL.md` внутри |
 | `AutoCADHttp.zip` | `AutoCADHttp.dll` и `AutoCADHttp.settings.json` для загрузки командой `NETLOAD` из любой папки |
+| `NanoCADHttp24.zip`, `NanoCADHttp25.zip`, `NanoCADHttp26.zip` | DLL для соответствующей версии, настройки, панель и инструкция |
 | `release-manifest.txt` | контрольные суммы SHA256 архивов |
 
 * Версия формируется автоматически: `v0.0.<номер запуска workflow>` (`v0.0.1`, `v0.0.2`, …); менять версию

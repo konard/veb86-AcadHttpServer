@@ -117,10 +117,16 @@ Remove-Item -LiteralPath $cuix
 foreach ($command in 'HTTPSTART', 'HTTPSTATUS', 'HTTPSTOP') {
     $panel += @{ Name = "icons/$command.ico"; Source = (Join-Path $nano "icons/$command.ico") }
 }
+$acadVersion = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $BuildOutput "AutoCADHttp.dll")).Version
 foreach ($major in 24..26) {
     $dir = Join-Path $root "src/NanoCADHttp/$major/bin/Release"
+    $dll = Join-Path $dir "NanoCADHttp$major.dll"
+    $assembly = [Reflection.AssemblyName]::GetAssemblyName($dll)
+    if ($assembly.Name -ne "NanoCADHttp$major" -or $assembly.Version -ne $acadVersion) {
+        throw "Unexpected nanoCAD assembly for release $Version : $($assembly.FullName)"
+    }
     $entries = $panel + @(
-        @{ Name = "NanoCADHttp$major.dll"; Source = (Join-Path $dir "NanoCADHttp$major.dll") }
+        @{ Name = "NanoCADHttp$major.dll"; Source = $dll }
         @{ Name = 'AutoCADHttp.settings.json'; Source = (Join-Path $dir 'AutoCADHttp.settings.json') }
     )
     New-ZipArchive (Join-Path $OutputDirectory "NanoCADHttp$major.zip") $entries

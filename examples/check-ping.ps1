@@ -1,4 +1,4 @@
-# Checks the AutoCAD HTTP server (run HTTPSTART in AutoCAD first).
+# Checks the CAD HTTP server (run HTTPSTART first).
 #   powershell -ExecutionPolicy Bypass -File check-ping.ps1
 param([string]$Url = "http://127.0.0.1:5000/ping")
 
@@ -7,8 +7,10 @@ try {
     Write-Host "HTTP $($response.StatusCode)"
     Write-Host $response.Content
     $json = $response.Content | ConvertFrom-Json
-    if ($json.status -eq "ok" -and $json.application -eq "AutoCAD" -and $json.version -eq "2021") {
-        Write-Host "OK: server inside AutoCAD 2021 is responding" -ForegroundColor Green
+    $acad = $json.application -eq "AutoCAD" -and $json.version -in (2020..2024)
+    $nano = $json.application -eq "nanoCAD" -and $json.version -in (24..26)
+    if ($json.status -eq "ok" -and ($acad -or $nano)) {
+        Write-Host "OK: server inside $($json.application) $($json.version) is responding" -ForegroundColor Green
         exit 0
     }
     Write-Host "Unexpected response" -ForegroundColor Red

@@ -34,7 +34,7 @@ env:
 
 jobs:
   build:
-    name: Build AutoCADHttp.dll (Release / x64, AutoCAD 2021, net48)
+    name: Build AutoCAD and nanoCAD plugins (Release / x64)
     runs-on: windows-latest
     timeout-minutes: 20
     outputs:
@@ -151,6 +151,7 @@ jobs:
           set -euo pipefail
           MANUAL="AcadHttpServer-manual-install-v${VERSION}.zip"
           test -s AutoCADHttp.zip
+          for major in 24 25 26; do test -s "NanoCADHttp${major}.zip"; done
           test -s "$MANUAL"
           test -s release-manifest.txt
           (grep -E '^[0-9a-f]{64}  ' release-manifest.txt | sha256sum --check --strict)
@@ -173,6 +174,7 @@ jobs:
           |---|---|
           | \`${MANUAL}\` | **Manual per-user installation without an installer** for AutoCAD 2020–2024 x64, no administrator rights: \`%APPDATA%\\Autodesk\\ApplicationPlugins\\AcadHttpServer.bundle\`, loaded by AutoCAD automatically. \`install.cmd\`, \`uninstall.cmd\` and the \`INSTALL.md\` guide are inside. |
           | \`AutoCADHttp.zip\` | \`AutoCADHttp.dll\` and \`AutoCADHttp.settings.json\` for \`NETLOAD\` from any folder (keep both files together). |
+          | \`NanoCADHttp24.zip\`, \`NanoCADHttp25.zip\`, \`NanoCADHttp26.zip\` | Select the matching nanoCAD major version. Includes NETLOAD plugin, settings, optional CFG/CUIX panel and INSTALL.md. |
           | \`release-manifest.txt\` | SHA256 checksums of the archives. |
 
           | | |
@@ -181,7 +183,7 @@ jobs:
           | Commit | [\`${GITHUB_SHA}\`](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}) |
           | Build date | ${BUILD_DATE} |
           | Configuration | Release / x64 |
-          | Target platform | AutoCAD 2020–2024 / .NET Framework 4.8 |
+          | Target platform | AutoCAD 2020–2024 / .NET Framework 4.8 and nanoCAD 24–26 / .NET 6 |
           | AutoCAD API | NuGet AutoCAD.NET 24.0.0 (not included) |
           | Build log | ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID} |
 
@@ -189,7 +191,7 @@ jobs:
           settings (address, port, widgetsDirectory) are read from \`AutoCADHttp.settings.json\` next to the DLL.
           EOF
 
-          gh release create "$TAG" AutoCADHttp.zip "$MANUAL" release-manifest.txt \
+          gh release create "$TAG" AutoCADHttp.zip NanoCADHttp{24,25,26}.zip "$MANUAL" release-manifest.txt \
             --target "$GITHUB_SHA" \
             --title "$TAG" \
             --notes-file notes.md

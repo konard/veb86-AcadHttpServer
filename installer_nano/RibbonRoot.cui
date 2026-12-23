@@ -1,0 +1,14 @@
+<RibbonRoot>
+  <RibbonPanelSourceCollection>
+    <RibbonPanelSource UID="NanoCADHttp_Panel" Text="HTTP Server">
+      <RibbonCommandButton Text="Запуск" ButtonStyle="LargeWithText" MenuMacroID="HTTPSTART" />
+      <RibbonCommandButton Text="Состояние" ButtonStyle="LargeWithText" MenuMacroID="HTTPSTATUS" />
+      <RibbonCommandButton Text="Остановка" ButtonStyle="LargeWithText" MenuMacroID="HTTPSTOP" />
+    </RibbonPanelSource>
+  </RibbonPanelSourceCollection>
+  <RibbonTabSourceCollection>
+    <RibbonTabSource Text="HTTP Server" UID="NanoCADHttp_Tab">
+      <RibbonPanelSourceReference PanelId="NanoCADHttp_Panel" />
+    </RibbonTabSource>
+  </RibbonTabSourceCollection>
+</RibbonRoot>

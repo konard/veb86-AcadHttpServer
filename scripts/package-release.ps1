@@ -1,4 +1,4 @@
-# Builds the release archives from an already compiled AutoCADHttp.dll:
+# Builds the release archives from the Release solution outputs:
 #
 #   AutoCADHttp.zip                                  AutoCADHttp.dll + AutoCADHttp.settings.json at the root (NETLOAD)
 #   AcadHttpServer-manual-install-v<Version>.zip     per-user installation without an installer (AutoCAD 2020-2024):
@@ -7,7 +7,7 @@
 #           Contents/AutoCAD2020-2024/AutoCADHttp.dll
 #           Contents/AutoCAD2020-2024/AutoCADHttp.settings.json
 #       install.cmd, uninstall.cmd, INSTALL.md
-#   release-manifest.txt                             SHA256 of both archives
+#   release-manifest.txt                             SHA256 of all archives
 #
 # Usage (from the repository root, after `dotnet build AutoCADHttp.sln -c Release`):
 #   pwsh scripts/package-release.ps1 -Version 0.0.42
@@ -104,7 +104,29 @@ foreach ($file in @('install.cmd', 'uninstall.cmd', 'INSTALL.md')) {
 }
 New-ZipArchive (Join-Path $OutputDirectory $manualName) $manualEntries
 
-# 3. Checksums.
+# nanoCAD registers commands and classic toolbars in CFG, with a separate ribbon CUIX.
+$nano = Join-Path $root 'installer_nano'
+$cuix = Join-Path $OutputDirectory 'NanoCADHttp.cuix'
+New-ZipArchive $cuix @(@{ Name = 'RibbonRoot.cui'; Source = (Join-Path $nano 'RibbonRoot.cui') })
+$panel = @(
+    @{ Name = 'NanoCADHttp.cuix'; Bytes = [IO.File]::ReadAllBytes($cuix) }
+    @{ Name = 'NanoCADHttp.cfg'; Source = (Join-Path $nano 'NanoCADHttp.cfg') }
+    @{ Name = 'INSTALL.md'; Source = (Join-Path $nano 'INSTALL.md') }
+)
+Remove-Item -LiteralPath $cuix
+foreach ($command in 'HTTPSTART', 'HTTPSTATUS', 'HTTPSTOP') {
+    $panel += @{ Name = "icons/$command.ico"; Source = (Join-Path $nano "icons/$command.ico") }
+}
+foreach ($major in 24..26) {
+    $dir = Join-Path $root "src/NanoCADHttp/$major/bin/Release"
+    $entries = $panel + @(
+        @{ Name = "NanoCADHttp$major.dll"; Source = (Join-Path $dir "NanoCADHttp$major.dll") }
+        @{ Name = 'AutoCADHttp.settings.json'; Source = (Join-Path $dir 'AutoCADHttp.settings.json') }
+    )
+    New-ZipArchive (Join-Path $OutputDirectory "NanoCADHttp$major.zip") $entries
+}
+
+# Checksums.
 $lines = @("AcadHttpServer release v$Version", '', 'Archives (SHA256):')
 Get-ChildItem -LiteralPath $OutputDirectory -File -Filter '*.zip' | Sort-Object Name | ForEach-Object {
     $lines += "$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)"

@@ -120,14 +120,44 @@ if ($manual.Contains("$bundle/PackageContents.xml")) {
     catch { $failures.Add("PackageContents.xml is not valid XML: $($_.Exception.Message)") }
 }
 
-# release-manifest.txt lists the SHA256 of both archives.
+$nanoArchives = @()
+foreach ($major in 24..26) {
+    $name = "NanoCADHttp$major.zip"
+    $nanoArchives += $name
+    $archive = Read-Archive $name
+    Assert-ExactEntries $name $archive @(
+        "NanoCADHttp$major.dll", 'AutoCADHttp.settings.json', 'INSTALL.md',
+        'NanoCADHttp.cfg', 'NanoCADHttp.cuix', 'icons/HTTPSTART.ico', 'icons/HTTPSTATUS.ico', 'icons/HTTPSTOP.ico'
+    )
+    if (-not (Test-SameBytes $plain['AutoCADHttp.settings.json'] $archive['AutoCADHttp.settings.json'])) {
+        $failures.Add("${name}: settings differ from AutoCADHttp.zip")
+    }
+    if (!$archive.Contains('NanoCADHttp.cfg') -or !$archive.Contains('NanoCADHttp.cuix')) { continue }
+    $cfg = [Text.Encoding]::UTF8.GetString($archive['NanoCADHttp.cfg'])
+    $stream = [IO.MemoryStream]::new($archive['NanoCADHttp.cuix'])
+    $zip = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Read)
+    try {
+        $reader = [IO.StreamReader]::new($zip.GetEntry('RibbonRoot.cui').Open())
+        try { [xml]$ribbon = $reader.ReadToEnd() } finally { $reader.Dispose() }
+        foreach ($command in 'HTTPSTART', 'HTTPSTATUS', 'HTTPSTOP') {
+            if (!$cfg.Contains("[\configman\commands\$command]") -or
+                !$cfg.Contains("[\toolbars\NanoCADHttp\$command]") -or
+                !$ribbon.SelectSingleNode("//RibbonCommandButton[@MenuMacroID='$command']")) {
+                $failures.Add("${name}: missing panel binding for $command")
+            }
+        }
+    }
+    finally { $zip.Dispose() }
+}
+
+# Check every archive checksum.
 $manifestPath = Join-Path $PackageDirectory 'release-manifest.txt'
 if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
     $failures.Add("release-manifest.txt is missing")
 }
 else {
     $manifest = Get-Content -LiteralPath $manifestPath -Raw
-    foreach ($name in @('AutoCADHttp.zip', $manualName)) {
+    foreach ($name in (@('AutoCADHttp.zip', $manualName) + $nanoArchives)) {
         $path = Join-Path $PackageDirectory $name
         if (Test-Path -LiteralPath $path) {
             $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()

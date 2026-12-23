@@ -1,4 +1,8 @@
+#if NANOCAD
+using Teigha.Runtime;
+#else
 using Autodesk.AutoCAD.Runtime;
+#endif
 using AutoCADHttp;
 
 [assembly: ExtensionApplication(typeof(RpcWebDemo.AutoCadEntry))]

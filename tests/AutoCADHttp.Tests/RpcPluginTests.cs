@@ -8,7 +8,11 @@ using System.Threading.Tasks;
 using AutoCADHttp.Http;
 using RpcWebDemo;
 using Xunit;
+#if NANOCAD
+using Application = HostMgd.ApplicationServices.Application;
+#else
 using Application = Autodesk.AutoCAD.ApplicationServices.Core.Application;
+#endif
 
 namespace AutoCADHttp.Tests
 {
@@ -41,6 +45,12 @@ namespace AutoCADHttp.Tests
                 using (var http = new HttpClient(new HttpClientHandler { UseProxy = false })
                        { BaseAddress = new Uri(url), Timeout = TimeSpan.FromSeconds(8) })
                 {
+                    var ping = await http.GetStringAsync("ping");
+#if NANOCAD
+                    Assert.Contains("\"application\":\"nanoCAD\",\"version\":\"24\"", ping);
+#else
+                    Assert.Contains("\"application\":\"AutoCAD\",\"version\":\"2021\"", ping);
+#endif
                     var calc = await Rpc(http, ipc, "DEMO_ECHO_CALC", "{\"a\":2.5,\"b\":-3}");
                     Assert.Equal("{\"sum\":-0.5,\"product\":-7.5}", calc.ResultJson);
                     Assert.Equal("INVALID_PARAMETERS", (await Rpc(http, ipc, "DEMO_ECHO_CALC", "{}")).ErrorCode);
@@ -97,7 +107,7 @@ namespace AutoCADHttp.Tests
     }
 }
 
-// Only replace calls into AutoCAD. The production projects compile against Autodesk's reference DLLs.
+// Replace only host calls. Production projects compile against each CAD API.
 namespace AutoCADHttp
 {
     internal static class CommandLineLog
@@ -110,7 +120,11 @@ namespace AutoCADHttp
     }
 }
 
+#if NANOCAD
+namespace HostMgd.ApplicationServices
+#else
 namespace Autodesk.AutoCAD.ApplicationServices.Core
+#endif
 {
     internal static class Application
     {
@@ -120,7 +134,11 @@ namespace Autodesk.AutoCAD.ApplicationServices.Core
     }
 }
 
+#if NANOCAD
+namespace Teigha.Runtime
+#else
 namespace Autodesk.AutoCAD.Runtime
+#endif
 {
     public interface IExtensionApplication { void Initialize(); void Terminate(); }
     internal enum CommandFlags { Modal }

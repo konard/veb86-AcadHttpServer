@@ -1,7 +1,11 @@
 using System;
 using System.Collections.Concurrent;
+#if NANOCAD
+using HostMgd.ApplicationServices;
+#else
 using Autodesk.AutoCAD.ApplicationServices;
 using Application = Autodesk.AutoCAD.ApplicationServices.Core.Application;
+#endif
 
 namespace AutoCADHttp
 {

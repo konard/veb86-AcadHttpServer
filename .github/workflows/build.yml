@@ -94,6 +94,10 @@ jobs:
         run: dotnet test AutoCADHttp.sln -c Release --no-build --logger "console;verbosity=normal"
         timeout-minutes: 5
 
+      - name: nanoCAD lifecycle with simulated host
+        run: dotnet test tests/AutoCADHttp.Tests -c Release -p:DefineConstants=NANOCAD --filter FullyQualifiedName~RpcPluginTests
+        timeout-minutes: 3
+
       - name: End-to-end IPC, widgets, JSON settings, and JSONView (standalone host)
         run: |
           dotnet build examples/StandaloneHost -c Release

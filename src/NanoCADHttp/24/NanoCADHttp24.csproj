@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <NanoVersion>24</NanoVersion>
+  </PropertyGroup>
+  <Import Project="../NanoCADHttp.props" />
+</Project>

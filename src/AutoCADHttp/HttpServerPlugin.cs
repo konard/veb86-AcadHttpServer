@@ -2,9 +2,14 @@ using System;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
-using Autodesk.AutoCAD.Runtime;
 using AutoCADHttp.Http;
+#if NANOCAD
+using Teigha.Runtime;
+using Application = HostMgd.ApplicationServices.Application;
+#else
+using Autodesk.AutoCAD.Runtime;
 using Application = Autodesk.AutoCAD.ApplicationServices.Core.Application;
+#endif
 
 [assembly: ExtensionApplication(typeof(AutoCADHttp.HttpServerPlugin))]
 [assembly: CommandClass(typeof(AutoCADHttp.HttpServerPlugin))]
@@ -12,13 +17,17 @@ using Application = Autodesk.AutoCAD.ApplicationServices.Core.Application;
 namespace AutoCADHttp
 {
     /// <summary>
-    /// AutoCAD entry point: HTTPSTART / HTTPSTOP / HTTPSTATUS commands.
+    /// CAD entry point: HTTPSTART / HTTPSTOP / HTTPSTATUS commands.
     /// The server is NOT started on NETLOAD - only by the HTTPSTART command.
     /// </summary>
     public sealed class HttpServerPlugin : IExtensionApplication
     {
+#if NANOCAD
+        public const string AppName = "nanoCAD";
+#else
         public const string AppName = "AutoCAD";
-        /// <summary>Year of the running AutoCAD (2020-2024) reported by GET /ping; must be initialized before Router.</summary>
+#endif
+        /// <summary>Host version reported by GET /ping; must be initialized before Router.</summary>
         public static readonly string ApplicationVersion = DetectApplicationVersion();
 
         // The single IPC service of the AutoCAD process: one incoming queue, one dispatcher, one outgoing transport.
@@ -57,7 +66,7 @@ namespace AutoCADHttp
         {
             CommandLineLog.Attach();
             Application.Idle += OnIdle;
-            CommandLineLog.Write("AutoCADHttp loaded (AutoCAD " + ApplicationVersion + "). Commands: HTTPSTART, HTTPSTOP, HTTPSTATUS.");
+            CommandLineLog.Write("AutoCADHttp loaded (" + AppName + " " + ApplicationVersion + "). Commands: HTTPSTART, HTTPSTOP, HTTPSTATUS.");
             CommandLineLog.Write("Settings: " + ServerSettings.FilePath + " (read on HTTPSTART).");
         }
 
@@ -204,11 +213,19 @@ namespace AutoCADHttp
         {
             try
             {
+#if NANOCAD
+                return Application.Version.Major.ToString(CultureInfo.InvariantCulture);
+#else
                 return AcadRelease.YearName(Application.Version);
+#endif
             }
             catch (System.Exception)
             {
+#if NANOCAD
+                return "unknown";
+#else
                 return AcadRelease.Fallback;
+#endif
             }
         }
 
